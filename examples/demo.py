@@ -86,6 +86,38 @@ def run_day(source, listener, schedule, lecture):
         'code_paths': ['program/timing.py', 'record/capture.py', 'listen/receive.py', 'listen/playback.py', 'close/seal.py'],
         'oracle': 'Add the two chapter lengths by hand. Compare the two literal sample arrays. A withdraws, B plays F, and nobody claims G.',
     }, ensure_ascii=True, separators=(',', ':')))
+    run_quotes(source, listener, tokens['B'], origin)
+
+
+def run_quotes(source, listener, token, origin):
+    preview = request_json(listener, '/quote-preview', body={
+        'quote_id': 'demo-quote', 'token': token, 'start': 0, 'end': 1,
+    })
+    expect(preview, {'status': 'previewed', 'quote_id': 'demo-quote', 'preview_id': 'preview:demo-quote',
+                     'origin': origin, 'start': 0, 'end': 1, 'samples': [11]})
+    approved = request_json(listener, '/quote-approve', body={
+        'quote_id': 'demo-quote', 'token': token, 'preview_id': preview['preview_id'],
+    })
+    expect(approved, {'status': 'approved', 'quote_id': 'demo-quote'})
+    issued = request_json(source, '/quote-publish', body={'quote_id': 'demo-quote'})
+    expect(issued, {'status': 'issued', 'quote_id': 'demo-quote', 'preview_id': preview['preview_id'],
+                    'origin': origin, 'start': 0, 'end': 1, 'samples': [11]})
+    expect(request_json(source, '/quote', query={'quote_id': 'demo-quote'}), issued)
+    late_veto = request_json(listener, '/quote-veto', body={'quote_id': 'demo-quote', 'token': token})
+    expect(late_veto['status'], 'already_issued')
+    second = request_json(listener, '/quote-preview', body={
+        'quote_id': 'demo-quote-2', 'token': token, 'start': 1, 'end': 2,
+    })
+    expect(second['samples'], [-7])
+    expect(request_json(listener, '/quote-approve', body={
+        'quote_id': 'demo-quote-2', 'token': token, 'preview_id': second['preview_id'],
+    })['status'], 'approved')
+    veto = request_json(listener, '/quote-veto', body={'quote_id': 'demo-quote-2', 'token': token})
+    expect(veto, {'status': 'vetoed', 'quote_id': 'demo-quote-2'})
+    blocked = request_json(source, '/quote-publish', body={'quote_id': 'demo-quote-2'})
+    expect(blocked, {'status': 'vetoed', 'quote_id': 'demo-quote-2'})
+    expect(request_json(source, '/quote', query={'quote_id': 'demo-quote-2'}), blocked)
+    print(json.dumps({'quote_issued': issued, 'quote_vetoed': blocked}, ensure_ascii=False, indent=2))
 
 
 def main():

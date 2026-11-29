@@ -12,12 +12,16 @@ from common import (
 )
 from listen.custody import CUSTODY_SCHEMA, load_copy
 from listen.playback import PLAY_SCHEMA, list_play_results, play_claim
+from listen.quotes import (
+    QUOTE_SCHEMA, approve_quote, decide_quote_issue, preview_quote, read_quote_facts, veto_quote,
+)
 from listen.receipts import RECEIPT_SCHEMA
 from listen.receive import query_receive, read_release_facts, submit_receive
 
 
 def initialize_listener(db_path):
-    initialize(db_path, CLAIM_SCHEMA, ADMISSION_SCHEMA, CUSTODY_SCHEMA, RECEIPT_SCHEMA, PLAY_SCHEMA)
+    initialize(db_path, CLAIM_SCHEMA, ADMISSION_SCHEMA, CUSTODY_SCHEMA, RECEIPT_SCHEMA, PLAY_SCHEMA,
+               QUOTE_SCHEMA)
 
 
 def read_close_snapshot(db, piece_ids):
@@ -63,6 +67,11 @@ class ListenHandler(JsonHandler):
         ('POST', '/release-facts'): 'release_facts',
         ('POST', '/play'): 'play',
         ('POST', '/close-snapshot'): 'close_snapshot',
+        ('POST', '/quote-preview'): 'quote_preview',
+        ('POST', '/quote-approve'): 'quote_approve',
+        ('POST', '/quote-veto'): 'quote_veto',
+        ('POST', '/quote-facts'): 'quote_facts',
+        ('POST', '/quote-issue'): 'quote_issue',
     }
 
     def claim(self, piece_id, seat, request_id):
@@ -134,6 +143,26 @@ class ListenHandler(JsonHandler):
     def close_snapshot(self, piece_ids):
         with open_db(self.server.db_path) as db, transaction(db):
             return read_close_snapshot(db, piece_ids)
+
+    def quote_preview(self, quote_id, token, start, end):
+        with open_db(self.server.db_path) as db, transaction(db):
+            return preview_quote(db, quote_id, token, start, end)
+
+    def quote_approve(self, quote_id, token, preview_id):
+        with open_db(self.server.db_path) as db, transaction(db):
+            return approve_quote(db, quote_id, token, preview_id)
+
+    def quote_veto(self, quote_id, token):
+        with open_db(self.server.db_path) as db, transaction(db):
+            return veto_quote(db, quote_id, token)
+
+    def quote_facts(self, quote_id):
+        with open_db(self.server.db_path) as db, transaction(db, write=False):
+            return read_quote_facts(db, quote_id)
+
+    def quote_issue(self, quote_id):
+        with open_db(self.server.db_path) as db, transaction(db):
+            return decide_quote_issue(db, quote_id)
 
 
 def create_listener(db_path, port, peer_port, handler=ListenHandler):

@@ -40,6 +40,8 @@ python3 -B -m listen.service --db listener.sqlite3 --port 8122 --peer-port 8121
 | POST `/confirm` | `piece_id`，可选 `request_id` | 向回听端查实放行事实。带交接原号时查指定结局。返回 `released`、`pending` 或 `stale`。 |
 | POST `/seal` | `lecture`, `request_id` | 核账封存，返回 `archive` 或具体待结清的原凭据。 |
 | GET `/seal-request`、`/archive` | 分别为 `request_id`、`archive_id` | 查询原封存结果或固定原件。 |
+| POST `/quote-publish` | `quote_id` | 签发引句单，返回固定 `issued` 签件；未签出时返回 `pending` 或已核实的 `vetoed`，均不带签件样值。 |
+| GET `/quote` | `quote_id` | 已签时返回同一 `issued` 正文，已核实撤准时返回 `vetoed`，未查实返回 `pending`。 |
 
 ## 回听端
 
@@ -53,8 +55,11 @@ python3 -B -m listen.service --db listener.sqlite3 --port 8122 --peer-port 8121
 | POST `/receive` | `piece_id`, `request_id` | 从留声端取实存原片，持久保存副本及接收回执。 |
 | GET `/receive-request` | `request_id` | 查该原号已持久提交的回执，待查返回 `pending`。 |
 | POST `/play` | `token` | 成功时返回 `samples`、确切的 `sample_json` 及 `origin`，并持久记录成功取用。 |
+| POST `/quote-preview` | `quote_id`, `token`, `start`, `end` | 凭有效领听凭据试听已交接原片的绝对拍窗 `[start,end)`，返回 `previewed` 及本单 `preview_id`。同号同参复领，改参返回 `request_conflict`。 |
+| POST `/quote-approve` | `quote_id`, `token`, `preview_id` | 原席以本单试听号确认，返回 `approved`。 |
+| POST `/quote-veto` | `quote_id`, `token` | 原席对已批准引句撤准；无在途签发时返回 `vetoed`，已签发返回 `already_issued`。 |
 
-服务间还使用回听端 `POST /release-facts` 查询给定 `piece_id` 的保管或资格收口事实，入参可带交接 `request_id`。`POST /close-snapshot` 以 `piece_ids` 取得讲后各片的一致席位视图，供留声端封存。值班流程通过 `/confirm`、`/record` 和 `/seal` 办理这些交接。
+服务间还使用回听端 `POST /release-facts` 查询给定 `piece_id` 的保管或资格收口事实，入参可带交接 `request_id`。`POST /close-snapshot` 以 `piece_ids` 取得讲后各片的一致席位视图，供留声端封存。值班流程通过 `/confirm`、`/record` 和 `/seal` 办理这些交接。引句签发另使用回听端 `POST /quote-facts` 查实单局、`POST /quote-issue` 裁决签发，由留声端 `/quote-publish` 和 `/quote` 办理；引句接口的完整约定见 QUOTES.md。
 
 ## 正常业务规则
 

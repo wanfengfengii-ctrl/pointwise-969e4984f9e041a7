@@ -13,12 +13,16 @@ from program.release import publish_edition
 from record.capture import record_piece
 from record.cut import decode_samples
 from record.journal import JOURNAL_SCHEMA, get_origin, get_record_request, list_recordings
+from record.quotes import (
+    QUOTE_DECISION_SCHEMA, apply_quote_facts, certificate_from_facts, get_quote_decision,
+)
 from record.release import apply_release, evaluate_release
 from record.slot import SLOT_SCHEMA, get_slot
 
 
 def initialize_source(db_path):
-    initialize(db_path, DRAFT_SCHEMA, PROOF_SCHEMA, CATALOG_SCHEMA, JOURNAL_SCHEMA, SLOT_SCHEMA, ARCHIVE_SCHEMA)
+    initialize(db_path, DRAFT_SCHEMA, PROOF_SCHEMA, CATALOG_SCHEMA, JOURNAL_SCHEMA, SLOT_SCHEMA,
+               ARCHIVE_SCHEMA, QUOTE_DECISION_SCHEMA)
 
 
 class SourceHandler(JsonHandler):
@@ -41,6 +45,8 @@ class SourceHandler(JsonHandler):
         ('POST', '/seal'): 'seal',
         ('GET', '/seal-request'): 'seal_request',
         ('GET', '/archive'): 'archive',
+        ('POST', '/quote-publish'): 'quote_publish',
+        ('GET', '/quote'): 'quote_detail',
     }
 
     def draft(self, lecture, request_id, chapters):
@@ -172,6 +178,54 @@ class SourceHandler(JsonHandler):
     def archive(self, archive_id):
         with open_db(self.server.db_path) as db:
             return read_archive(db, archive_id).reply()
+
+    def quote_publish(self, quote_id):
+        require_key(quote_id, 'quote_id')
+        with open_db(self.server.db_path) as db:
+            with transaction(db):
+                decision = get_quote_decision(db, quote_id)
+                if decision is not None:
+                    return decision
+            try:
+                facts = self.peer_request('/quote-facts', body={'quote_id': quote_id})
+            except PeerUnavailable:
+                return {'status': 'pending', 'quote_id': quote_id}
+            with transaction(db):
+                reply = apply_quote_facts(db, quote_id, facts)
+                if reply is not None:
+                    return reply
+                issuable = (
+                    facts.get('status') == 'approved'
+                    and certificate_from_facts(db, quote_id, facts) is not None
+                )
+            if not issuable:
+                return {'status': 'pending', 'quote_id': quote_id}
+            try:
+                decision_facts = self.peer_request('/quote-issue', body={'quote_id': quote_id})
+            except PeerUnavailable:
+                return {'status': 'pending', 'quote_id': quote_id}
+            with transaction(db):
+                reply = apply_quote_facts(db, quote_id, decision_facts)
+                if reply is not None:
+                    return reply
+            return {'status': 'pending', 'quote_id': quote_id}
+
+    def quote_detail(self, quote_id):
+        require_key(quote_id, 'quote_id')
+        with open_db(self.server.db_path) as db:
+            with transaction(db):
+                decision = get_quote_decision(db, quote_id)
+                if decision is not None:
+                    return decision
+            try:
+                facts = self.peer_request('/quote-facts', body={'quote_id': quote_id})
+            except PeerUnavailable:
+                return {'status': 'pending', 'quote_id': quote_id}
+            with transaction(db):
+                reply = apply_quote_facts(db, quote_id, facts)
+                if reply is not None:
+                    return reply
+            return {'status': 'pending', 'quote_id': quote_id}
 
 
 def create_source(db_path, port, peer_port, handler=SourceHandler):
